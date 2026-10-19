@@ -260,7 +260,7 @@ final class HueThumb: NSView {
         path.lineWidth = 2
         path.stroke()
         focusStroke.update(
-            in: self, rect: visible.insetBy(dx: 1, dy: 1), radius: nil,
+            in: self, rect: visible.insetBy(dx: 1, dy: 1), contour: .ellipse,
             visible: enabled && model?.keyboardFocus == true && window?.firstResponder === self)
     }
 }

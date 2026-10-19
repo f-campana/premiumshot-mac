@@ -3,7 +3,7 @@ import SwiftUI
 
 public enum PanelMetrics {
     public static let card = CGSize(width: 600, height: 412)
-    public static let cornerRadius: CGFloat = 22
+    public static let cornerRadius = PanelGeometry.cardRadius
     public static let well = CGSize(width: 576, height: 328)
 }
 
@@ -11,6 +11,7 @@ struct PanelView: View {
     let model: PanelModel
     var presentation: PanelPresentation? = nil
     var wellTone: WellTone = PanelTheme.wellTone
+    var drawsOutline = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
     var body: some View {
@@ -42,8 +43,8 @@ struct PanelView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(
-                Color.primary.opacity(0.10), lineWidth: 0.5)
+            PanelGeometry.card.strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5)
+                .opacity(drawsOutline ? 1 : 0)
         )
         .font(.system(size: 13))
     }
@@ -53,7 +54,8 @@ struct PanelView: View {
                 well.frame(width: 576, height: 328)
                 caption.frame(height: 24)
                 bar.frame(maxHeight: .infinity)
-            }.padding(.horizontal, 12).padding(.top, 12).frame(width: 600, height: 412)
+            }.padding(.horizontal, PanelGeometry.wellInset).padding(.top, PanelGeometry.wellInset)
+                .frame(width: 600, height: 412)
             if presentation?.showDrawer ?? model.isExpanded {
                 AdjustView(model: model).opacity(presentation?.drawerOpacity ?? 1)
                     .disabled(!model.isReady)
@@ -96,8 +98,8 @@ struct PanelView: View {
                 RemovalGhost(image: image).padding(.horizontal, 16).padding(.vertical, 14)
             }
             if model.dropTarget {
-                RoundedRectangle(cornerRadius: 14).strokeBorder(Color.accentColor, lineWidth: 2).background(
-                    Color.accentColor.opacity(0.06), in: RoundedRectangle(cornerRadius: 14)
+                PanelGeometry.well.strokeBorder(Color.accentColor, lineWidth: 2).background(
+                    Color.accentColor.opacity(0.06), in: PanelGeometry.well
                 ).allowsHitTesting(false)
                 Text(model.isReady ? "Drop to replace" : "Drop to import")
                     .font(.system(size: 13, weight: .medium)).padding(10)

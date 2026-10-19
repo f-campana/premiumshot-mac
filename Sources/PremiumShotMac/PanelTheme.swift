@@ -20,11 +20,11 @@ struct WellSurface: View {
     @Environment(\.colorScheme) private var scheme
     var body: some View {
         let dark = scheme == .dark
-        RoundedRectangle(cornerRadius: 14, style: .continuous)
+        PanelGeometry.well
             .fill(fill(dark: dark))
             .overlay {
                 if tone == .lightHairline {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    PanelGeometry.well
                         .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5)
                 }
             }

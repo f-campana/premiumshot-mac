@@ -146,9 +146,9 @@ struct RadioControl: NSViewRepresentable {
             }
             let rect = NSRect(
                 x: bounds.minX + CGFloat(max(0, selectedSegment)) * width,
-                y: bounds.minY + 1, width: width, height: bounds.height - 2)
+                y: bounds.minY, width: width, height: bounds.height)
             focusStroke.update(
-                in: self, rect: rect, radius: 7,
+                in: self, rect: rect, contour: .rounded(6),
                 visible: isEnabled && model?.keyboardFocus == true && window?.firstResponder === self)
         }
         var change: ((Int) -> Void)?
@@ -226,7 +226,7 @@ struct SliderControl: NSViewRepresentable {
             NSColor.labelColor.withAlphaComponent(0.18).setStroke()
             NSBezierPath(ovalIn: rect.insetBy(dx: 0.25, dy: 0.25)).stroke()
             focusStroke.update(
-                in: self, rect: rect, radius: nil,
+                in: self, rect: rect, contour: .ellipse,
                 visible: isEnabled && model?.keyboardFocus == true && window?.firstResponder === self)
         }
         var change: ((Int) -> Void)?, onEditing: ((Bool) -> Void)?
@@ -257,7 +257,7 @@ struct SliderControl: NSViewRepresentable {
     private let stroke = CAShapeLayer()
     private var showing = false
     init() { stroke.opacity = 0 }
-    func update(in view: NSView, rect: NSRect, radius: CGFloat?, visible: Bool) {
+    func update(in view: NSView, rect: NSRect, contour: ControlContour, outset: CGFloat = 2, visible: Bool) {
         view.wantsLayer = true
         if stroke.superlayer == nil { view.layer?.addSublayer(stroke) }
         let show = visible && !rect.isEmpty
@@ -270,13 +270,7 @@ struct SliderControl: NSViewRepresentable {
         stroke.strokeColor = NSColor.labelColor.cgColor
         stroke.fillColor = NSColor.clear.cgColor
         stroke.lineWidth = 2
-        let expanded = rect.insetBy(dx: -2, dy: -2)
-        if let radius {
-            stroke.path = CGPath(
-                roundedRect: expanded, cornerWidth: radius + 2, cornerHeight: radius + 2, transform: nil)
-        } else {
-            stroke.path = CGPath(ellipseIn: expanded, transform: nil)
-        }
+        stroke.path = contour.path(in: rect, outset: outset)
         CATransaction.commit()
         if show != showing && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             let fade = CABasicAnimation(keyPath: "opacity")

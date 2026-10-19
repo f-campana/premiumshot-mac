@@ -91,10 +91,7 @@ final class ShadowView: NSView {
         for (offsetY, blur, spread, alpha) in layers {
             let shadow = CALayer()
             shadow.frame = bounds
-            let rect = card.insetBy(dx: -spread, dy: -spread)
-            shadow.shadowPath = CGPath(
-                roundedRect: rect, cornerWidth: PanelMetrics.cornerRadius + spread,
-                cornerHeight: PanelMetrics.cornerRadius + spread, transform: nil)
+            shadow.shadowPath = PanelGeometry.cardPath(in: card, spread: spread)
             shadow.shadowColor = colour
             shadow.shadowOpacity = Float(alpha)
             shadow.shadowRadius = blur / 2
@@ -105,10 +102,7 @@ final class ShadowView: NSView {
         let mask = CAShapeLayer()
         let path = CGMutablePath()
         path.addRect(bounds)
-        path.addPath(
-            CGPath(
-                roundedRect: card, cornerWidth: PanelMetrics.cornerRadius,
-                cornerHeight: PanelMetrics.cornerRadius, transform: nil))
+        path.addPath(PanelGeometry.cardPath(in: card))
         mask.path = path
         mask.fillRule = .evenOdd
         layer?.mask = mask
@@ -151,8 +145,7 @@ public final class PanelController: NSObject, NSWindowDelegate {
         effect.material = .popover
         effect.blendingMode = .behindWindow
         effect.state = .active
-        effect.maskImage = Self.roundedMask(radius: PanelMetrics.cornerRadius)
-        host = NSHostingView(rootView: PanelView(model: model, presentation: presentation))
+        host = NSHostingView(rootView: PanelView(model: model, presentation: presentation, drawsOutline: false))
         host.sizingOptions = []
         host.frame = effect.bounds
         host.autoresizingMask = []
@@ -162,6 +155,7 @@ public final class PanelController: NSObject, NSWindowDelegate {
         sharedPreview.autoresizingMask = [.width, .height]
         effect.addSubview(sharedPreview)
         panel.contentView = effect
+        effect.chrome.update(in: effect)
         animator = PanelAnimator(window: panel, state: presentation) { [weak self] in self?.present($0) }
 
         screenObserver = NotificationCenter.default.addObserver(
@@ -494,6 +488,7 @@ public final class PanelController: NSObject, NSWindowDelegate {
 
     private func placeCard(_ rect: NSRect, weight: PanelWeight) {
         panel.setFrame(rect, display: true)
+        if let effect = panel.contentView as? PanelMaterialView { effect.chrome.update(in: effect) }
         shadow.place(around: panel.frame, weight: weight)
     }
 
@@ -573,15 +568,4 @@ public final class PanelController: NSObject, NSWindowDelegate {
             width: size.width, height: size.height)
     }
 
-    private static func roundedMask(radius: CGFloat) -> NSImage {
-        let edge = radius * 2 + 1
-        let image = NSImage(size: NSSize(width: edge, height: edge), flipped: false) { rect in
-            NSColor.black.setFill()
-            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
-            return true
-        }
-        image.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
-        image.resizingMode = .stretch
-        return image
-    }
 }

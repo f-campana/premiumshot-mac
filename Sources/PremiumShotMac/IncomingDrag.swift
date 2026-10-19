@@ -34,6 +34,7 @@ final class PanelMaterialView: NSVisualEffectView {
     typealias PromiseDelivery = (NSFilePromiseReceiver, URL, @escaping (URL, Error?) -> Void) -> Void
     let model: PanelModel
     private let deliverPromise: PromiseDelivery
+    let chrome = PanelChrome()
     var onDragEligibility: ((Bool) -> Void)?
     var onDragEnd: (() -> Void)?
     static var types: [NSPasteboard.PasteboardType] {
@@ -53,6 +54,14 @@ final class PanelMaterialView: NSVisualEffectView {
         registerForDraggedTypes(Self.types)
     }
     required init?(coder: NSCoder) { fatalError() }
+    override func layout() {
+        super.layout()
+        chrome.update(in: self)
+    }
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        chrome.update(in: self)
+    }
     override var mouseDownCanMoveWindow: Bool { false }
     static func isSelfDrag(source: Any?, window: NSWindow?) -> Bool {
         guard let window, let view = source as? NSView else { return false }

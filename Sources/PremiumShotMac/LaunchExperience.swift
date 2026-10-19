@@ -188,7 +188,7 @@ private final class WelcomeLoginButton: NSButton {
         let text = NSAttributedString(string: title, attributes: [
             .font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.labelColor])
         text.draw(at: NSPoint(x: 24, y: (bounds.height - text.size().height) / 2))
-        focusStroke.update(in: self, rect: bounds.insetBy(dx: 2, dy: 2), radius: 4,
+        focusStroke.update(in: self, rect: bounds.insetBy(dx: 2, dy: 2), contour: .rounded(4),
                            visible: model.keyboardFocus && window?.firstResponder === self)
     }
 }
