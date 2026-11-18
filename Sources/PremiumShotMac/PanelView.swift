@@ -128,8 +128,10 @@ struct PanelView: View {
                 }.padding(.top, 8)
                 if model.needsScreenshotFolder {
                     HStack(spacing: 12) {
-                        Button("Open Privacy Settings") { model.openScreenshotPrivacySettings() }
-                            .panelFocus(model: model)
+                        if model.screenshotFolderAccessDenied {
+                            Button("Open Privacy Settings") { model.openScreenshotPrivacySettings() }
+                                .panelFocus(model: model)
+                        }
                         Button("Choose a folder…") { model.chooseScreenshotFolder() }
                             .panelFocus(model: model)
                     }.padding(.top, 6)

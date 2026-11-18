@@ -144,6 +144,7 @@ import XCTest
         for _ in 0..<100 where !model.needsScreenshotFolder { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(model.phase, .empty("PremiumShot can't read your screenshots folder."))
         XCTAssertTrue(model.needsScreenshotFolder)
+        XCTAssertTrue(model.screenshotFolderAccessDenied)
         putFixture("small-dialog.png", on: model)
         model.paste()
         for _ in 0..<200 where !model.isReady { try await Task.sleep(for: .milliseconds(10)) }
@@ -190,6 +191,33 @@ import XCTest
             userInfo: [NSUnderlyingErrorKey: NSError(domain: NSPOSIXErrorDomain, code: Int(EACCES))])
         XCTAssertTrue(ScreenshotFolder.isDenied(nested))
         XCTAssertFalse(ScreenshotFolder.isDenied(CocoaError(.fileReadCorruptFile)))
+    }
+
+    func testEmptyFolderCanBeReplacedAndRetried() async throws {
+        let model = PanelModel(store: SessionStore())
+        model.defaults = makeDefaults()
+        let empty = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: empty) }
+        let fixture = Fixtures.url("thin-strip.png")
+        let replacement = fixture.deletingLastPathComponent()
+        try ScreenshotFolder.remember(empty, in: model.defaults)
+        model.findLatestScreenshot = { folder in folder.standardizedFileURL == empty.standardizedFileURL ? nil : fixture }
+        model.openLatest()
+        for _ in 0..<100 where !model.needsScreenshotFolder { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(model.phase, .empty("No screenshot found in \(empty.lastPathComponent)."))
+        XCTAssertTrue(model.needsScreenshotFolder)
+        XCTAssertFalse(model.screenshotFolderAccessDenied)
+        var pickerOpened = false
+        model.requestScreenshotFolder = { pickerOpened = true }
+        model.chooseScreenshotFolder()
+        XCTAssertTrue(pickerOpened)
+        model.finishScreenshotFolderSelection(replacement, token: model.state.token)
+        for _ in 0..<200 where !model.isReady { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(model.isReady)
+        XCTAssertEqual(try ScreenshotFolder.selected(in: model.defaults).standardizedFileURL, replacement.standardizedFileURL)
+        XCTAssertEqual(model.defaults.string(forKey: ScreenshotFolder.bookmarkBuildKey), ScreenshotFolder.currentBuild)
+        XCTAssertFalse(model.needsScreenshotFolder)
     }
 
     func testFirstOpenRequestsFolderWithoutReadingDesktop() {

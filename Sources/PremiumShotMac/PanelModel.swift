@@ -56,6 +56,7 @@ public final class PanelModel {
     @ObservationIgnored private var gradientStart: CGImage?
     public var needsSaveFolder = false
     public private(set) var needsScreenshotFolder = false
+    public private(set) var screenshotFolderAccessDenied = false
     public private(set) var choosingScreenshotFolder = false
     var requestScreenshotFolder: (() -> Void)?
     var saveScreenshotFolder: (URL, UserDefaults) throws -> Void = { try ScreenshotFolder.remember($0, in: $1) }
@@ -108,6 +109,7 @@ public final class PanelModel {
     public func summon() {
         isWelcoming = false
         needsScreenshotFolder = false
+        screenshotFolderAccessDenied = false
         removalThumbnail = nil
         invalidate()
         setStatus(nil)
@@ -137,6 +139,7 @@ public final class PanelModel {
     public func dismiss() {
         isWelcoming = false
         needsScreenshotFolder = false
+        screenshotFolderAccessDenied = false
         removalThumbnail = nil
         persist()
         invalidate()
@@ -171,6 +174,7 @@ public final class PanelModel {
     }
     public func replace(with source: SourceImage) {
         needsScreenshotFolder = false
+        screenshotFolderAccessDenied = false
         removalThumbnail = nil
         invalidate()
         frame = nil
@@ -259,11 +263,12 @@ public final class PanelModel {
     }
     public func openLatest() {
         guard !ScreenshotFolder.requiresSelection(in: defaults) else {
-            if let requestScreenshotFolder { requestScreenshotFolder() } else { chooseScreenshotFolder() }
+            chooseScreenshotFolder()
             return
         }
         let token = reserveImport()
         needsScreenshotFolder = false
+        screenshotFolderAccessDenied = false
         let finder = findLatestScreenshot
         Task {
             do {
@@ -278,12 +283,13 @@ public final class PanelModel {
                 if let source {
                     replace(with: source)
                 } else {
+                    needsScreenshotFolder = true
                     importFailed("No screenshot found in \(folder.lastPathComponent).", token: token)
                 }
             } catch {
                 guard token == state.token else { return }
-                needsScreenshotFolder = ScreenshotFolder.isDenied(error)
-                importFailed(needsScreenshotFolder
+                screenshotFolderAccessDenied = ScreenshotFolder.isDenied(error)
+                importFailed(screenshotFolderAccessDenied
                     ? "PremiumShot can't read your screenshots folder."
                     : "Couldn't open your screenshots folder. Choose a folder to try again.", token: token)
                 // A deleted or stale selected folder can also be recovered with the picker.
@@ -297,12 +303,14 @@ public final class PanelModel {
     public func simulateScreenshotFolderDenied() {
         let token = reserveImport()
         needsScreenshotFolder = true
+        screenshotFolderAccessDenied = true
         importFailed("PremiumShot can't read your screenshots folder.", token: token)
     }
     #endif
 
     public func chooseScreenshotFolder() {
         guard !choosingScreenshotFolder else { return }
+        if let requestScreenshotFolder { requestScreenshotFolder(); return }
         let token = state.token
         let picker = NSOpenPanel()
         picker.canChooseDirectories = true
@@ -329,6 +337,7 @@ public final class PanelModel {
         } catch {
             guard state.token == token else { return }
             needsScreenshotFolder = true
+            screenshotFolderAccessDenied = false
             importError("Couldn't remember this folder. Choose a folder to try again.")
         }
     }
