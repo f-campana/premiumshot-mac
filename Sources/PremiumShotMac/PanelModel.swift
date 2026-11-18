@@ -56,6 +56,9 @@ public final class PanelModel {
     @ObservationIgnored private var gradientStart: CGImage?
     public var needsSaveFolder = false
     public private(set) var needsScreenshotFolder = false
+    public private(set) var choosingScreenshotFolder = false
+    var requestScreenshotFolder: (() -> Void)?
+    var saveScreenshotFolder: (URL, UserDefaults) throws -> Void = { try ScreenshotFolder.remember($0, in: $1) }
     public var findLatestScreenshot: @Sendable (URL) throws -> URL? = { try LatestScreenshot.find(in: $0) }
     private let store: SessionStore
     private var session: SourceSession?
@@ -255,6 +258,10 @@ public final class PanelModel {
         }
     }
     public func openLatest() {
+        guard !ScreenshotFolder.requiresSelection(in: defaults) else {
+            if let requestScreenshotFolder { requestScreenshotFolder() } else { chooseScreenshotFolder() }
+            return
+        }
         let token = reserveImport()
         needsScreenshotFolder = false
         let finder = findLatestScreenshot
@@ -286,24 +293,43 @@ public final class PanelModel {
     }
     public func openScreenshotPrivacySettings() { ScreenshotFolder.openPrivacySettings() }
 
+    #if DEBUG
+    public func simulateScreenshotFolderDenied() {
+        let token = reserveImport()
+        needsScreenshotFolder = true
+        importFailed("PremiumShot can't read your screenshots folder.", token: token)
+    }
+    #endif
+
     public func chooseScreenshotFolder() {
+        guard !choosingScreenshotFolder else { return }
         let token = state.token
         let picker = NSOpenPanel()
         picker.canChooseDirectories = true
         picker.canChooseFiles = false
         picker.allowsMultipleSelection = false
+        picker.level = .modalPanel
         picker.prompt = "Choose folder"
         picker.message = "Choose the folder where macOS saves your screenshots."
+        picker.directoryURL = LatestScreenshot.folder
+        choosingScreenshotFolder = true
         NSApp.activate()
         picker.begin { [weak self] response in
-            guard response == .OK, let url = picker.url, let self, self.state.token == token else { return }
-            do {
-                try ScreenshotFolder.remember(url, in: self.defaults)
-                self.openLatest()
-            } catch {
-                self.needsScreenshotFolder = true
-                self.importError("Couldn't remember this folder. Choose a folder to try again.")
-            }
+            guard let self else { return }
+            self.choosingScreenshotFolder = false
+            self.finishScreenshotFolderSelection(response == .OK ? picker.url : nil, token: token)
+        }
+    }
+
+    func finishScreenshotFolderSelection(_ url: URL?, token: WorkToken) {
+        guard let url else { return }
+        do {
+            try saveScreenshotFolder(url, defaults)
+            if state.token == token { openLatest() }
+        } catch {
+            guard state.token == token else { return }
+            needsScreenshotFolder = true
+            importError("Couldn't remember this folder. Choose a folder to try again.")
         }
     }
 

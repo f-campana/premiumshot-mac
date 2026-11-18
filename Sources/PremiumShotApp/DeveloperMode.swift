@@ -40,7 +40,9 @@ import PremiumShotMac
         else if has("--summon") || has("--snapshot") || has("--qa") { controller.show() }
         if has("--expanded") { model.toggleDrawer() }
         if has("--inspect") { model.toggleInspect() }
-        if has("--folder-denied") { model.openLatest() }
+        if has("--folder-denied") {
+            model.simulateScreenshotFolderDenied()
+        }
         if let path = value(after: "--snapshot") { snapshotWhenReady(to: URL(fileURLWithPath: path)) }
         return isolated || has("--summon") || has("--spike-tools") || has("--image")
     }

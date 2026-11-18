@@ -46,17 +46,34 @@ import XCTest
         model.dismiss()
     }
 
-    func testStartDismissesTheRealWelcomePanel() {
+    func testStartShowsEditorInTheRealWelcomePanel() {
         let model = PanelModel(store: SessionStore())
         model.defaults = makeDefaults()
         model.pasteboard = makePasteboard()
         defer { model.pasteboard.releaseGlobally() }
         let controller = PanelController(model: model)
+        defer { controller.hide() }
         controller.showWelcome()
         XCTAssertTrue(controller.isVisible)
         model.finishWelcome()
-        XCTAssertFalse(controller.isVisible)
+        XCTAssertTrue(controller.isVisible)
+        XCTAssertFalse(model.isWelcoming)
+        XCTAssertEqual(model.phase, .empty(nil))
         XCTAssertFalse(FirstLaunch.needsWelcome(in: model.defaults))
+    }
+
+    func testStartImportsClipboardIntoEditor() throws {
+        let model = PanelModel(store: SessionStore())
+        model.defaults = makeDefaults()
+        model.pasteboard = makePasteboard()
+        defer { model.pasteboard.releaseGlobally() }
+        model.pasteboard.setData(try Fixtures.data("small-dialog.png"), forType: .png)
+        let controller = PanelController(model: model)
+        defer { controller.hide() }
+        controller.showWelcome()
+        model.finishWelcome()
+        XCTAssertTrue(controller.isVisible)
+        XCTAssertTrue(model.isReady)
     }
 
     func testWelcomeCheckboxIsReachableAndReflectsRegistrationFailure() async throws {
@@ -121,6 +138,7 @@ import XCTest
         model.defaults = makeDefaults()
         model.pasteboard = makePasteboard()
         defer { model.pasteboard.releaseGlobally() }
+        try ScreenshotFolder.remember(Fixtures.url("small-dialog.png").deletingLastPathComponent(), in: model.defaults)
         model.findLatestScreenshot = { _ in throw CocoaError(.fileReadNoPermission) }
         model.openLatest()
         for _ in 0..<100 where !model.needsScreenshotFolder { try await Task.sleep(for: .milliseconds(10)) }
@@ -144,6 +162,7 @@ import XCTest
         let model = PanelModel(store: SessionStore())
         model.defaults = makeDefaults()
         let fixture = Fixtures.url("thin-strip.png")
+        try ScreenshotFolder.remember(fixture.deletingLastPathComponent(), in: model.defaults)
         model.findLatestScreenshot = { _ in fixture }
         model.openLatest()
         for _ in 0..<100 where !model.isReady { try await Task.sleep(for: .milliseconds(10)) }
@@ -173,6 +192,64 @@ import XCTest
         XCTAssertFalse(ScreenshotFolder.isDenied(CocoaError(.fileReadCorruptFile)))
     }
 
+    func testFirstOpenRequestsFolderWithoutReadingDesktop() {
+        let model = PanelModel(store: SessionStore())
+        model.defaults = makeDefaults()
+        var requested = false
+        model.requestScreenshotFolder = { requested = true }
+        model.findLatestScreenshot = { _ in XCTFail("Must choose a folder before lookup"); return nil }
+        model.openLatest()
+        XCTAssertTrue(requested)
+        XCTAssertFalse(model.isImporting)
+    }
+
+    func testFolderBookmarkRequiresSelectionAfterBuildChange() throws {
+        let defaults = makeDefaults()
+        let folder = FileManager.default.temporaryDirectory
+        XCTAssertTrue(ScreenshotFolder.requiresSelection(in: defaults, build: "100"))
+        try ScreenshotFolder.remember(folder, in: defaults, build: "100")
+        XCTAssertFalse(ScreenshotFolder.requiresSelection(in: defaults, build: "100"))
+        XCTAssertTrue(ScreenshotFolder.requiresSelection(in: defaults, build: "101"))
+        defaults.removeObject(forKey: ScreenshotFolder.bookmarkBuildKey)
+        XCTAssertTrue(ScreenshotFolder.requiresSelection(in: defaults, build: "100"))
+    }
+
+    func testFolderPickerCancellationAndLateChoice() throws {
+        let model = PanelModel(store: SessionStore())
+        model.defaults = makeDefaults()
+        let token = model.state.token
+        model.finishScreenshotFolderSelection(nil, token: token)
+        XCTAssertNil(model.defaults.data(forKey: ScreenshotFolder.bookmarkKey))
+        XCTAssertFalse(model.isImporting)
+        model.dismiss()
+        model.finishScreenshotFolderSelection(FileManager.default.temporaryDirectory, token: token)
+        XCTAssertNotNil(model.defaults.data(forKey: ScreenshotFolder.bookmarkKey))
+        XCTAssertFalse(model.isImporting)
+        XCTAssertFalse(model.isReady)
+    }
+
+    func testFolderBookmarkFailureOffersRecovery() {
+        let model = PanelModel(store: SessionStore())
+        model.defaults = makeDefaults()
+        model.saveScreenshotFolder = { _, _ in throw CocoaError(.fileWriteNoPermission) }
+        model.finishScreenshotFolderSelection(FileManager.default.temporaryDirectory, token: model.state.token)
+        XCTAssertTrue(model.needsScreenshotFolder)
+        XCTAssertEqual(model.phase, .empty("Couldn't remember this folder. Choose a folder to try again."))
+    }
+
+    func testDeletedScreenshotFolderOffersRecovery() async throws {
+        let model = PanelModel(store: SessionStore())
+        model.defaults = makeDefaults()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try ScreenshotFolder.remember(folder, in: model.defaults)
+        try FileManager.default.removeItem(at: folder)
+        model.openLatest()
+        for _ in 0..<100 where !model.needsScreenshotFolder { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(model.needsScreenshotFolder)
+        XCTAssertFalse(model.isImporting)
+    }
+
     func testWelcomeAndDeniedRecoveryFitTheCompactCardInBothAppearances() async throws {
         let model = PanelModel(store: SessionStore())
         model.defaults = makeDefaults()
@@ -192,6 +269,7 @@ import XCTest
             for state in ["welcome", "shortcut-conflict", "folder-denied"] {
                 if state == "folder-denied" {
                     model.summon()
+                    try ScreenshotFolder.remember(Fixtures.url("small-dialog.png").deletingLastPathComponent(), in: model.defaults)
                     model.findLatestScreenshot = { _ in throw CocoaError(.fileReadNoPermission) }
                     model.openLatest()
                     for _ in 0..<100 where !model.needsScreenshotFolder { try await Task.sleep(for: .milliseconds(10)) }

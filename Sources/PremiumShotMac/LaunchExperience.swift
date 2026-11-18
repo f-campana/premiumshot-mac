@@ -89,7 +89,7 @@ struct WelcomeView: View {
             }
             .padding(.top, 10).accessibilityElement(children: .ignore)
             .accessibilityLabel("Copy a screenshot, press Command Option Shift Space, then Return.")
-            Text("It reads your screenshots folder only when you choose Open latest screenshot. macOS will ask you then.")
+            Text("Choose your screenshots folder the first time you open the latest screenshot.")
                 .foregroundStyle(PanelTheme.informationStyle).multilineTextAlignment(.center)
                 .frame(maxWidth: 420).padding(.top, 14)
             if model.hotkeyUnavailable {

@@ -168,7 +168,12 @@ public final class PanelController: NSObject, NSWindowDelegate {
         model.onPresentationChange = { [weak self] in self?.updatePresentation() }
         model.onPresentationSnap = { [weak self] in self?.animator.snap() }
         model.onKeyLoopChange = { [weak self] in self?.scheduleKeyLoop() }
-        model.onFinishWelcome = { [weak self] in self?.hide() }
+        model.onFinishWelcome = { [weak self] in
+            guard let self, self.isVisible else { return }
+            self.model.summon()
+            self.panel.autorecalculatesKeyViewLoop = false
+            self.focusEditor()
+        }
         model.onFocusPreview = { [weak self] in
             guard let expected = self?.model.state.token else { return }
             Task { @MainActor in
@@ -204,11 +209,7 @@ public final class PanelController: NSObject, NSWindowDelegate {
         panel.makeKeyAndOrderFront(nil)  // no NSApp.activate: the previous app stays frontmost
         isVisible = true
         panel.autorecalculatesKeyViewLoop = welcome
-        if let preview = Self.findPreview(in: panel.contentView) {
-            panel.makeFirstResponder(preview)
-        } else {
-            panel.makeFirstResponder(panel.contentView?.subviews.first)
-        }
+        focusEditor()
         if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             panel.alphaValue = 0
             shadow.alphaValue = 0
@@ -271,6 +272,14 @@ public final class PanelController: NSObject, NSWindowDelegate {
         shadow.orderOut(nil)
         panel.orderOut(nil)
         isVisible = false
+    }
+
+    private func focusEditor() {
+        if let preview = Self.findPreview(in: panel.contentView) {
+            panel.makeFirstResponder(preview)
+        } else {
+            panel.makeFirstResponder(panel.contentView?.subviews.first)
+        }
     }
 
     #if DEBUG
@@ -509,6 +518,11 @@ public final class PanelController: NSObject, NSWindowDelegate {
     }
 
     private func outsideEvent(_ event: NSEvent) {
+        guard !model.choosingScreenshotFolder else {
+            outsideGesture.cancel()
+            watchdog?.cancel()
+            return
+        }
         let board = NSPasteboard(name: .drag)
         switch event.type {
         case .rightMouseDown, .otherMouseDown:
