@@ -40,7 +40,7 @@ open build/PremiumShot.app
 
 The marketing version lives in [VERSION](VERSION), and the recorded date-based build number in [BUILD_NUMBER](BUILD_NUMBER). About reads both from the bundle.
 
-`make app` creates an ad-hoc signed release app with the hardened runtime. It does not notarize it. `make release` runs the checks and packages a committed private beta as a DMG, checksum and manifest. See [release process](docs/release-process.md) and [beta installation](docs/beta-installation.md). Developer ID, notarization and automatic updates are deferred until beta feedback. No public release has been published.
+`make app` creates an ad-hoc signed release app with the hardened runtime. It does not notarize it. `make release` runs the checks and packages a committed private beta as a DMG, checksum and manifest. See [release process](docs/release-process.md) and [beta installation](docs/beta-installation.md). Developer ID signing and notarization are not planned for now, and automatic updates are deferred until beta feedback. The private beta is published as a GitHub pre-release; it is ad-hoc signed and not notarized, so macOS asks for Open Anyway the first time.
 
 ## Development and verification
 
