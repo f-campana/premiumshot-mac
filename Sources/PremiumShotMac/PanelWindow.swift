@@ -91,10 +91,7 @@ final class ShadowView: NSView {
         for (offsetY, blur, spread, alpha) in layers {
             let shadow = CALayer()
             shadow.frame = bounds
-            let rect = card.insetBy(dx: -spread, dy: -spread)
-            shadow.shadowPath = CGPath(
-                roundedRect: rect, cornerWidth: PanelMetrics.cornerRadius + spread,
-                cornerHeight: PanelMetrics.cornerRadius + spread, transform: nil)
+            shadow.shadowPath = PanelGeometry.cardPath(in: card, spread: spread)
             shadow.shadowColor = colour
             shadow.shadowOpacity = Float(alpha)
             shadow.shadowRadius = blur / 2
@@ -105,10 +102,7 @@ final class ShadowView: NSView {
         let mask = CAShapeLayer()
         let path = CGMutablePath()
         path.addRect(bounds)
-        path.addPath(
-            CGPath(
-                roundedRect: card, cornerWidth: PanelMetrics.cornerRadius,
-                cornerHeight: PanelMetrics.cornerRadius, transform: nil))
+        path.addPath(PanelGeometry.cardPath(in: card))
         mask.path = path
         mask.fillRule = .evenOdd
         layer?.mask = mask
@@ -151,8 +145,7 @@ public final class PanelController: NSObject, NSWindowDelegate {
         effect.material = .popover
         effect.blendingMode = .behindWindow
         effect.state = .active
-        effect.maskImage = Self.roundedMask(radius: PanelMetrics.cornerRadius)
-        host = NSHostingView(rootView: PanelView(model: model, presentation: presentation))
+        host = NSHostingView(rootView: PanelView(model: model, presentation: presentation, drawsOutline: false))
         host.sizingOptions = []
         host.frame = effect.bounds
         host.autoresizingMask = []
@@ -162,6 +155,7 @@ public final class PanelController: NSObject, NSWindowDelegate {
         sharedPreview.autoresizingMask = [.width, .height]
         effect.addSubview(sharedPreview)
         panel.contentView = effect
+        effect.chrome.update(in: effect)
         animator = PanelAnimator(window: panel, state: presentation) { [weak self] in self?.present($0) }
 
         screenObserver = NotificationCenter.default.addObserver(
@@ -174,6 +168,12 @@ public final class PanelController: NSObject, NSWindowDelegate {
         model.onPresentationChange = { [weak self] in self?.updatePresentation() }
         model.onPresentationSnap = { [weak self] in self?.animator.snap() }
         model.onKeyLoopChange = { [weak self] in self?.scheduleKeyLoop() }
+        model.onFinishWelcome = { [weak self] in
+            guard let self, self.isVisible else { return }
+            self.model.summon()
+            self.panel.autorecalculatesKeyViewLoop = false
+            self.focusEditor()
+        }
         model.onFocusPreview = { [weak self] in
             guard let expected = self?.model.state.token else { return }
             Task { @MainActor in
@@ -190,10 +190,15 @@ public final class PanelController: NSObject, NSWindowDelegate {
 
     public func toggle() { isVisible ? hide() : show() }
 
-    public func show() {
+    public func showWelcome() {
+        if isVisible { hide() }
+        show(welcome: true)
+    }
+
+    public func show(welcome: Bool = false) {
         guard !isVisible else { return }
         model.backingScale = Self.screenUnderPointer()?.backingScaleFactor ?? 2
-        model.summon()
+        if welcome { model.showWelcome() } else { model.summon() }
         let screen = Self.screenUnderPointer()
         let area = screen?.visibleFrame ?? .zero
         let card = PanelPlacement.clamp(Self.cardFrame(on: screen), to: area)
@@ -203,11 +208,8 @@ public final class PanelController: NSObject, NSWindowDelegate {
         panel.addChildWindow(shadow, ordered: .below)
         panel.makeKeyAndOrderFront(nil)  // no NSApp.activate: the previous app stays frontmost
         isVisible = true
-        if let preview = Self.findPreview(in: panel.contentView) {
-            panel.makeFirstResponder(preview)
-        } else {
-            panel.makeFirstResponder(panel.contentView?.subviews.first)
-        }
+        panel.autorecalculatesKeyViewLoop = welcome
+        focusEditor()
         if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             panel.alphaValue = 0
             shadow.alphaValue = 0
@@ -272,6 +274,15 @@ public final class PanelController: NSObject, NSWindowDelegate {
         isVisible = false
     }
 
+    private func focusEditor() {
+        if let preview = Self.findPreview(in: panel.contentView) {
+            panel.makeFirstResponder(preview)
+        } else {
+            panel.makeFirstResponder(panel.contentView?.subviews.first)
+        }
+    }
+
+    #if DEBUG
     /// Dev only: writes the card's content to a PNG (used by `--snapshot`). Behind-window blur is not captured.
     public func snapshot(to url: URL) -> Bool {
         guard let view = panel.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)
@@ -297,6 +308,7 @@ public final class PanelController: NSObject, NSWindowDelegate {
         try JSONSerialization.data(withJSONObject: metrics, options: [.prettyPrinted, .sortedKeys]).write(
             to: url)
     }
+    #endif
 
     private func escape() {
         if presentation.active && presentation.sharedImage {
@@ -319,6 +331,7 @@ public final class PanelController: NSObject, NSWindowDelegate {
             escape()
             return true
         }
+        if model.isWelcoming { return false }
         if command {
             // Preserve native editing commands in any field owned by the system.
             guard !(panel.firstResponder is NSTextView) else { return false }
@@ -374,6 +387,7 @@ public final class PanelController: NSObject, NSWindowDelegate {
         keyLoopTask = Task { @MainActor [weak self] in
             await Task.yield()
             guard let self, !Task.isCancelled, self.isVisible, !self.model.isInspecting,
+                !self.model.isWelcoming,
                 let root = self.panel.contentView
             else { return }
             _ = PanelKeyLoop.configure(root: root, window: self.panel)
@@ -483,6 +497,7 @@ public final class PanelController: NSObject, NSWindowDelegate {
 
     private func placeCard(_ rect: NSRect, weight: PanelWeight) {
         panel.setFrame(rect, display: true)
+        if let effect = panel.contentView as? PanelMaterialView { effect.chrome.update(in: effect) }
         shadow.place(around: panel.frame, weight: weight)
     }
 
@@ -503,6 +518,11 @@ public final class PanelController: NSObject, NSWindowDelegate {
     }
 
     private func outsideEvent(_ event: NSEvent) {
+        guard !model.choosingScreenshotFolder else {
+            outsideGesture.cancel()
+            watchdog?.cancel()
+            return
+        }
         let board = NSPasteboard(name: .drag)
         switch event.type {
         case .rightMouseDown, .otherMouseDown:
@@ -562,15 +582,4 @@ public final class PanelController: NSObject, NSWindowDelegate {
             width: size.width, height: size.height)
     }
 
-    private static func roundedMask(radius: CGFloat) -> NSImage {
-        let edge = radius * 2 + 1
-        let image = NSImage(size: NSSize(width: edge, height: edge), flipped: false) { rect in
-            NSColor.black.setFill()
-            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
-            return true
-        }
-        image.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
-        image.resizingMode = .stretch
-        return image
-    }
 }

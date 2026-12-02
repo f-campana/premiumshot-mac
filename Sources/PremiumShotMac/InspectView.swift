@@ -36,7 +36,8 @@ struct InspectView: View {
                 }.padding(.horizontal, 8).padding(.vertical, 5)
                     .disabled(presentation?.active == true)
                     .background(
-                        Color.primary.opacity(atFit ? 0.08 : 0), in: RoundedRectangle(cornerRadius: 6)
+                        Color.primary.opacity(atFit ? 0.08 : 0),
+                        in: RoundedRectangle(cornerRadius: 6, style: .circular)
                     )
                     .panelFocus(model: model, radius: 6)
                 Button("Actual size") {
@@ -46,7 +47,7 @@ struct InspectView: View {
                     .disabled(presentation?.active == true)
                     .background(
                         Color.primary.opacity(!atFit && abs(zoom.scale - 1) < 0.001 ? 0.08 : 0),
-                        in: RoundedRectangle(cornerRadius: 6)
+                        in: RoundedRectangle(cornerRadius: 6, style: .circular)
                     ).panelFocus(model: model, radius: 6)
                 if let l = model.layout {
                     Text(
@@ -66,7 +67,7 @@ struct InspectView: View {
             )
             .opacity(presentation?.sharedImage == true ? 0 : 1)
             .background(WellSurface(tone: wellTone))
-            .clipShape(RoundedRectangle(cornerRadius: 14)).padding([.horizontal, .bottom], 12)
+            .clipShape(PanelGeometry.well).padding([.horizontal, .bottom], PanelGeometry.wellInset)
         }
     }
 }

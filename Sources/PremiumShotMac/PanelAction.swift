@@ -15,6 +15,7 @@ struct PanelAction: NSViewRepresentable {
     let id: String
     var style: PanelActionStyle = .quiet
     var selected = false
+    var keyEquivalent = ""
     let action: () -> Void
     func makeNSView(context: Context) -> ActionButton {
         let button = ActionButton(model: model)
@@ -31,6 +32,8 @@ struct PanelAction: NSViewRepresentable {
         button.style = style
         button.isEnabled = context.environment.isEnabled
         button.selected = selected
+        button.keyEquivalent = keyEquivalent
+        button.keyEquivalentModifierMask = []
         button.setAccessibilityValue(selected ? 1 : 0)
         button.setAccessibilityLabel(title)
         button.actionBody = action
@@ -95,12 +98,27 @@ final class ActionButton: NSButton {
         swatchRecipe = recipe
         swatchImage = try? Renderer.background(recipe: recipe, width: 96, height: 72)
     }
+    var bodyRect: NSRect {
+        switch style {
+        case .roundIcon: bounds
+        case .swatch: bounds.insetBy(dx: 3, dy: 4)
+        default: bounds.insetBy(dx: 3.5, dy: 3.5)
+        }
+    }
+    var bodyContour: ControlContour {
+        switch style {
+        case .primary: .capsule
+        case .roundIcon: .ellipse
+        case .swatch: .rounded(8)
+        case .quiet, .icon: .rounded(9)
+        }
+    }
     override func draw(_ dirtyRect: NSRect) {
         let focused = model?.keyboardFocus == true && window?.firstResponder === self && isEnabled
         let isSwatch: Bool
         if case .swatch = style { isSwatch = true } else { isSwatch = false }
-        let rect = bounds.insetBy(dx: isSwatch ? 3 : 3.5, dy: isSwatch ? 4 : 3.5)
-        let path = NSBezierPath(roundedRect: rect, xRadius: isSwatch ? 8 : 9, yRadius: isSwatch ? 8 : 9)
+        let rect = bodyRect
+        let path = NSBezierPath(cgPath: bodyContour.path(in: rect))
         var foreground = NSColor.labelColor
         switch style {
         case .primary:
@@ -125,7 +143,7 @@ final class ActionButton: NSButton {
             path.fill()
         case .roundIcon:
             NSColor.labelColor.withAlphaComponent(isHighlighted ? 0.10 : 0.06).setFill()
-            NSBezierPath(ovalIn: bounds).fill()
+            path.fill()
         case .swatch(let id):
             NSGraphicsContext.saveGraphicsState()
             path.addClip()
@@ -148,8 +166,7 @@ final class ActionButton: NSButton {
             path.stroke()
             if selected && !focused {
                 NSColor.labelColor.withAlphaComponent(isEnabled ? 0.85 : 0.65).setStroke()
-                let selectedPath = NSBezierPath(
-                    roundedRect: rect.insetBy(dx: -3.5, dy: -3.5), xRadius: 11.5, yRadius: 11.5)
+                let selectedPath = NSBezierPath(cgPath: bodyContour.path(in: rect, outset: 3.5))
                 selectedPath.lineWidth = 1.5
                 selectedPath.stroke()
             }
@@ -182,10 +199,8 @@ final class ActionButton: NSButton {
             let size = text.size()
             text.draw(at: NSPoint(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2))
         }
-        // The general stroke adds 2 pt; swatches have their own 3.5 pt offset.
         focusStroke.update(
-            in: self, rect: isSwatch ? rect.insetBy(dx: -1.5, dy: -1.5) : rect,
-            radius: isSwatch ? 9.5 : 9, visible: focused)
+            in: self, rect: rect, contour: bodyContour, outset: isSwatch ? 3.5 : 2, visible: focused)
     }
     override func keyDown(with event: NSEvent) {
         if case .swatch = style, [123, 124].contains(event.keyCode), let model {
@@ -206,7 +221,7 @@ final class ActionButton: NSButton {
 
 @MainActor enum PanelKeyLoop {
     static let order =
-        ["preview", "inspect", "remove"] + LookID.allCases.map { "look-\($0.rawValue)" }
+        ["welcome-login", "welcome-start", "preview", "inspect", "remove"] + LookID.allCases.map { "look-\($0.rawValue)" }
         + [
             "adjust", "save", "copy", "shape", "space", "corners", "shadow", "gradient-start", "gradient-end",
             "randomize", "reset",

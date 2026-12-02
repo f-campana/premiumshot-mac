@@ -9,8 +9,8 @@ private struct PanelFocus: ViewModifier {
     func body(content: Content) -> some View {
         content.focusable(enabled).focused($focused).focusEffectDisabled()
             .overlay {
-                RoundedRectangle(cornerRadius: radius + 2)
-                    .stroke(Color.primary, lineWidth: 2).padding(-2)
+                ControlOutline(contour: .rounded(radius), outset: 2)
+                    .stroke(Color.primary, lineWidth: 2)
                     .opacity(focused && enabled && model.keyboardFocus ? 1 : 0)
                     .allowsHitTesting(false)
                     .animation(
